@@ -1,5 +1,9 @@
 # finextract
 
+
+https://github.com/user-attachments/assets/2142f9c1-51d1-47bc-b8e0-379ea4fafe9f
+
+
 A benchmark and pipeline for extracting financial figures from SEC 10-K filings with LLMs, and for
 measuring exactly how the extraction fails.
 
