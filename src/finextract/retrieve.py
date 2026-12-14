@@ -26,6 +26,22 @@ class BM25:
         self.idf = {w: math.log(1 + (n - c + 0.5) / (c + 0.5)) for w, c in df.items()}
         self.k1, self.b = k1, b
 
+    def to_state(self):
+        """Everything search needs except the chunk texts, as JSON-safe data (see index_cache.py)."""
+        return {"k1": self.k1, "b": self.b, "n": len(self.docs), "tf": [dict(c) for c in self.tf],
+                "lens": self.lens, "avg": self.avg, "idf": self.idf}
+
+    @classmethod
+    def from_state(cls, docs, state):
+        """Rebuild from to_state() without re-tokenising `docs`."""
+        self = cls.__new__(cls)
+        self.docs = docs
+        self.tf = [Counter(c) for c in state["tf"]]
+        self.tokens = None  # not needed for search; not stored
+        self.lens, self.avg, self.idf = state["lens"], state["avg"], state["idf"]
+        self.k1, self.b = state["k1"], state["b"]
+        return self
+
     def score(self, query, i):
         tf, dl = self.tf[i], self.lens[i] or 1
         s = 0.0
@@ -57,15 +73,19 @@ def table_boost(chunk, numeric_boost=0.15):
 RETRIEVERS = ("bm25", "embed", "hybrid")
 
 
-def make_retriever(name, chunks, **kw):
+def make_retriever(name, chunks, cache=None, filing_hash=None, **kw):
     """Build a retriever with a search(query, k, numeric_boost) method over `chunks`.
 
-    embed/hybrid accept model, encode, cache_dir and cache_key (see embed_retrieve.py); bm25 ignores them.
+    With `cache` (an index_cache.IndexCache) and `filing_hash`, indexes are loaded from disk when
+    present and saved after building otherwise. embed/hybrid also accept model, encode, cache_dir
+    and cache_key (see embed_retrieve.py); bm25 ignores them.
     """
     if name == "bm25":
+        if cache is not None and filing_hash:
+            return cache.bm25(filing_hash, chunks)
         return BM25(chunks)
     if name in ("embed", "hybrid"):
         from .embed_retrieve import EmbeddingRetriever, HybridRetriever
         cls = EmbeddingRetriever if name == "embed" else HybridRetriever
-        return cls(chunks, **kw)
+        return cls(chunks, cache=cache, filing_hash=filing_hash, **kw)
     raise ValueError(f"unknown retriever {name!r}; expected one of {RETRIEVERS}")

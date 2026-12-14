@@ -20,6 +20,7 @@ from pathlib import Path
 from .config import FIELDS, SPLITS
 from .labels import load_labels
 from .numbers import apply_scale, detect_scale, numbers_match
+from .index_cache import text_hash
 from .retrieve import make_retriever
 from .textproc import chunk_text, load_filing_text
 from .verify import _cell_numbers
@@ -52,7 +53,8 @@ def evaluate_retrieval(split, retriever="bm25", data_dir="data", ks=KS, **retrie
     labels = load_labels(data / "labels.csv")
     items = []
     for rec in split_filings(split, data_dir):
-        chunks = chunk_text(load_filing_text(rec["path"], str(data / "text")))
+        text = load_filing_text(rec["path"], str(data / "text"))
+        chunks = chunk_text(text)
         index = None
         for f in FIELDS:
             lab = labels.get((rec["id"], f.name))
@@ -62,6 +64,8 @@ def evaluate_retrieval(split, retriever="bm25", data_dir="data", ks=KS, **retrie
                 kw = dict(retriever_kw)
                 if retriever != "bm25":
                     kw.setdefault("cache_key", rec["id"])
+                if kw.get("cache") is not None:
+                    kw.setdefault("filing_hash", text_hash(text))
                 index = make_retriever(retriever, chunks, **kw)
             relevant = {i for i, c in enumerate(chunks) if is_relevant(c, lab["value"], f.unit)}
             top = index.search(f.query, k=max(max(ks), MRR_DEPTH))

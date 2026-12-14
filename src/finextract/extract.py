@@ -14,6 +14,7 @@ from pathlib import Path
 from .config import FIELDS, LEGACY_V1_CUTOFF
 from .llm import DailyLimitReached, prompt_fingerprint
 from .numbers import apply_scale, find_numbers, normalize_ws, numbers_match, parse_number
+from .index_cache import IndexCache, text_hash
 from .retrieve import make_retriever
 from .textproc import chunk_text, load_filing_text
 
@@ -38,6 +39,8 @@ def extract_filing(rec, provider, fields=FIELDS, k=6, text_cache="data/text", on
     kw = dict(retriever_kw or {})
     if retriever != "bm25":
         kw.setdefault("cache_key", rec["id"])
+    if kw.get("cache") is not None:
+        kw.setdefault("filing_hash", text_hash(text))
     index = make_retriever(retriever, chunks, **kw)
     results = []
     for f in fields:
@@ -132,11 +135,11 @@ def run_extraction(filings, provider, run_name, fields=FIELDS, k=6, workers=4, d
     out_path.parent.mkdir(parents=True, exist_ok=True)
     text_cache = str(Path(data_dir) / "text")
     version, phash = prompt_fingerprint()
-    retriever_kw = {}
+    retriever_kw = {"cache": IndexCache(Path(data_dir) / "cache" / "index")}
     if retriever != "bm25":
         from .embed_retrieve import default_model
         embed_model = embed_model or default_model()
-        retriever_kw = {"model": embed_model, "cache_dir": str(Path(data_dir) / "cache" / "embeddings")}
+        retriever_kw["model"] = embed_model
     else:
         embed_model = None
     if resume and out_path.exists():

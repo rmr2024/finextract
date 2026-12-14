@@ -3,8 +3,9 @@
 Same interface as BM25: `search(query, k, numeric_boost) -> [chunk index, ...]`.
 
 - EmbeddingRetriever: cosine similarity between the query and each chunk, using a
-  sentence-transformers model (default all-MiniLM-L6-v2). Chunk embeddings are cached on disk per
-  filing, keyed by model and a hash of the chunks, so re-runs don't re-encode.
+  sentence-transformers model (default all-MiniLM-L6-v2). Chunk embeddings are cached on disk,
+  keyed by a hash of the filing (index_cache.IndexCache, the pipeline's default), or by model and
+  a hash of the chunks (legacy cache_dir/cache_key), so re-runs don't re-encode.
 - HybridRetriever: Reciprocal Rank Fusion (k=60) of an unboosted BM25 ranking and the embedding
   ranking, then multiplied by table_boost (applied once, after fusion).
 
@@ -49,12 +50,24 @@ def _normalize(m):
 
 
 class EmbeddingRetriever:
-    def __init__(self, chunks, model=None, encode=None, cache_dir=None, cache_key=None):
+    def __init__(self, chunks, model=None, encode=None, cache_dir=None, cache_key=None, cache=None,
+                 filing_hash=None):
         import numpy as np
         self.docs = chunks
         self.model = model or default_model()
-        self.encode = encode or st_encoder(self.model)
+        self._encode = encode
         self.cache_path = None
+        self.from_cache = False
+        if cache is not None and filing_hash and chunks:
+            # Filing-hash cache (index_cache.py): the model is only loaded if the index must be built.
+            emb = cache.load_embeddings(filing_hash, chunks, self.model)
+            if emb is None:
+                emb = _normalize(self.encode(chunks))
+                cache.save_embeddings(filing_hash, chunks, self.model, emb)
+            else:
+                self.from_cache = True
+            self.emb = emb
+            return
         if cache_dir and chunks:
             h = hashlib.sha256("\x00".join(chunks).encode("utf-8")).hexdigest()[:16]
             safe_model = re.sub(r"[^A-Za-z0-9_.-]", "_", self.model)
@@ -62,6 +75,7 @@ class EmbeddingRetriever:
             self.cache_path = Path(cache_dir) / safe_model / f"{safe_key}-{h}.npy"
         if self.cache_path and self.cache_path.exists():
             self.emb = np.load(self.cache_path)
+            self.from_cache = True
         else:
             self.emb = _normalize(self.encode(chunks)) if chunks else np.zeros((0, 1), dtype=np.float32)
             if self.cache_path:
@@ -69,6 +83,13 @@ class EmbeddingRetriever:
                 tmp = self.cache_path.with_name(self.cache_path.stem + ".tmp.npy")
                 np.save(tmp, self.emb)
                 os.replace(tmp, self.cache_path)
+
+    @property
+    def encode(self):
+        """The encode function; the sentence-transformers model loads on first use."""
+        if self._encode is None:
+            self._encode = st_encoder(self.model)
+        return self._encode
 
     def scores(self, query):
         """Cosine similarity of `query` to every chunk."""
@@ -87,10 +108,11 @@ class EmbeddingRetriever:
 
 
 class HybridRetriever:
-    def __init__(self, chunks, model=None, encode=None, cache_dir=None, cache_key=None, rrf_k=RRF_K):
+    def __init__(self, chunks, model=None, encode=None, cache_dir=None, cache_key=None, rrf_k=RRF_K,
+                 cache=None, filing_hash=None):
         self.docs = chunks
-        self.bm25 = BM25(chunks)
-        self.embed = EmbeddingRetriever(chunks, model, encode, cache_dir, cache_key)
+        self.bm25 = cache.bm25(filing_hash, chunks) if cache is not None and filing_hash else BM25(chunks)
+        self.embed = EmbeddingRetriever(chunks, model, encode, cache_dir, cache_key, cache, filing_hash)
         self.model = self.embed.model
         self.rrf_k = rrf_k
 

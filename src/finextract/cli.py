@@ -96,9 +96,10 @@ def main(argv=None):
 
     elif a.cmd == "retrieval-eval":
         from .retrieval_eval import evaluate_retrieval, summary_line, write_items
-        kw = {}
+        from .index_cache import IndexCache
+        kw = {"cache": IndexCache(Path(a.data_dir) / "cache" / "index")}
         if a.retriever != "bm25":
-            kw = {"model": a.embed_model, "cache_dir": str(Path(a.data_dir) / "cache" / "embeddings")}
+            kw["model"] = a.embed_model
         r = evaluate_retrieval(a.split, a.retriever, a.data_dir, **kw)
         print(summary_line(r))
         print(f"  per-field: {write_items(r)}")
