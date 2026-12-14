@@ -74,6 +74,32 @@ truncated. The retriever was chosen on dev only, then test5 and test15 were each
 The full table, including recall@3 and @10, is in
 [reports/retrieval_comparison.md](reports/retrieval_comparison.md).
 
+## Latency
+
+Indexes are saved to `data/cache/index/<SHA-256 of the filing text>/` and loaded on later runs. An
+entry is rebuilt if the chunks, the BM25 parameters or the format version change. Measured with
+`finextract bench` (no LLM calls) over all 20 filings (8,917 chunks), on an Intel Core Ultra 5 125H
+(18 logical CPUs, 15.5 GB RAM), Windows 11, Python 3.14, torch 2.15 CPU, all-MiniLM-L6-v2.
+
+| Retriever | Query p50 | Query p95 | n |
+|---|---|---|---|
+| BM25 | 13.9 ms | 28.3 ms | 200 queries |
+| Embeddings (incl. query encoding) | 38.2 ms | 55.5 ms | 200 queries |
+| Hybrid RRF | 65.2 ms | 92.3 ms | 200 queries |
+
+| Index, per filing | Build p50 | Build p95 | Cold load p50 | Cold load p95 | n |
+|---|---|---|---|---|---|
+| BM25 | 119.8 ms | 206.9 ms | 61.1 ms | 98.9 ms | 20 filings |
+| Embeddings | 18.7 s | 30.9 s | 39.2 ms | 44.0 ms | 20 filings |
+
+- **The embedding cache is the one that matters.** Encoding all 20 filings takes 414 s; loading
+  them takes 0.75 s.
+- **The BM25 cache saves only about half.** 2.68 s to build all 20 versus 1.24 s to load, because
+  loading the stored token counts from JSON costs about as much as re-tokenising.
+- "Cold load" means a new cache object reads the files; the OS file cache may still have been warm.
+  Loading the model once takes 2.8 s, which is not included above. Full numbers are in
+  [reports/bench.md](reports/bench.md).
+
 ## Architecture
 
 ```mermaid
@@ -131,7 +157,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest                      # offline test suite
+pytest                      # offline test suite (83 tests)
 finextract demo             # whole pipeline on a bundled synthetic filing, no keys or network
 ```
 
@@ -193,11 +219,12 @@ src/finextract/
   edgar.py      SEC client (rate-limited, cached)        labels.py    XBRL ground truth
   textproc.py   HTML -> text, tables, chunking           retrieve.py  BM25 (no dependencies)
   embed_retrieve.py  embedding + hybrid retrievers      retrieval_eval.py  recall@k / MRR benchmark
+  index_cache.py  on-disk indexes keyed by filing hash  bench.py     latency benchmark
   llm.py        heuristic / Anthropic / OpenAI-compatible extractors, prompt versions
   extract.py    pipeline, grounding, resume              verify.py    snap-to-source
   evaluate.py   metrics + error classes                  store.py     SQLite store
   api.py        FastAPI service + static/index.html dashboard
-tests/          offline tests (pipeline, verify, rate limits, resume, API)
+tests/          offline tests (pipeline, verify, rate limits, resume, API, index cache, bench)
 docs/           DEVLOG.md (stage-by-stage results), WRITEUP.md
 ```
 

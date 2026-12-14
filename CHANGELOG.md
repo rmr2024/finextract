@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Retrieval indexes (BM25 statistics and chunk embeddings) are saved under
+  `data/cache/index/<SHA-256 of the filing text>/` and loaded on later runs; an entry is rebuilt
+  when the chunks, BM25 parameters or format version change.
+- `finextract bench`: index build time, cold-load time and p50/p95 query latency for BM25,
+  embeddings and hybrid RRF over all filings (200 queries), no LLM calls. Results in
+  `reports/bench.md` and the README's Latency section.
+- Tests: 65 passed + 1 skipped -> 82 passed + 1 skipped.
+
 ## v1.1.0 (2026-11-26)
 
 **Added**

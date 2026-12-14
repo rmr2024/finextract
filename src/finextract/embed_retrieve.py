@@ -116,6 +116,13 @@ class HybridRetriever:
         self.model = self.embed.model
         self.rrf_k = rrf_k
 
+    @classmethod
+    def from_parts(cls, bm25, embed, rrf_k=RRF_K):
+        """A hybrid over an existing BM25 and EmbeddingRetriever for the same chunks."""
+        self = cls.__new__(cls)
+        self.docs, self.bm25, self.embed, self.model, self.rrf_k = bm25.docs, bm25, embed, embed.model, rrf_k
+        return self
+
     def fused_scores(self, query, numeric_boost=0.15):
         """{chunk index: table_boost * sum over rankings of 1 / (rrf_k + rank)}, ranks starting at 1."""
         lists = [self.bm25.search(query, k=len(self.docs), numeric_boost=0.0), self.embed.ranking(query)]

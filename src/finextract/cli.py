@@ -64,6 +64,13 @@ def main(argv=None):
 
     sub.add_parser("demo", help="run the whole pipeline offline on a bundled sample filing")
 
+    bn = sub.add_parser("bench", help="retrieval latency benchmark: index build, cold load, p50/p95 (no LLM)")
+    bn.add_argument("--queries", type=int, default=200, help="number of queries (at least 200)")
+    bn.add_argument("--k", type=int, default=6)
+    bn.add_argument("--embed-model", default=None, help="sentence-transformers model (default all-MiniLM-L6-v2)")
+    bn.add_argument("--no-embed", action="store_true", help="BM25 only (no embed extra needed)")
+    bn.add_argument("--reports-dir", default="reports")
+
     a = p.parse_args(argv)
 
     if a.cmd == "download":
@@ -123,6 +130,13 @@ def main(argv=None):
 
     elif a.cmd == "demo":
         run_demo(a.data_dir)
+
+    elif a.cmd == "bench":
+        from .bench import markdown, run_bench, write_report
+        r = run_bench(a.data_dir, a.queries, a.k, a.embed_model, embed=not a.no_embed)
+        path = write_report(r, a.reports_dir)
+        print(markdown(r))
+        print(f"  written: {path} and {path.with_suffix('.json')}")
 
 
 def run_demo(data_dir):
